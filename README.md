@@ -1,6 +1,77 @@
-# CHGK Preliminary Rating v0.3.1
+# CHGK Preliminary Rating
 
-Chrome Extension (Manifest V3) для предварительной оценки `RG`, `MP`, `BP`, `B` и `D` прямо на странице турнира `rating.chgk.info/tournament/...`.
+Кросс-браузерное расширение для предварительной оценки `RG`, `MP`, `BP`, `B` и `D` прямо на странице турнира `rating.chgk.info/tournament/...`.
+
+Исходный Chrome Extension v0.3.1 сохранён в Git-теге `v0.3.1`. Текущая версия собирается из общей кодовой базы для Chrome/Edge и Firefox с помощью WXT.
+
+## Разработка
+
+Рекомендуемый способ требует только Docker и Make. Node.js, pnpm, WXT и `node_modules` устанавливаются внутрь Docker-образа и не засоряют локальную систему.
+
+Первоначальная настройка и полный набор проверок:
+
+```bash
+make check
+```
+
+Основные команды Docker-харнесса:
+
+```bash
+make test          # быстрые unit-тесты
+make typecheck     # проверка TypeScript
+make build         # production-сборки Chrome и Firefox
+make package       # ZIP-пакеты в локальной папке .output/
+make check         # typecheck + тесты + обе сборки
+make verify        # тот же check как обязательный слой Docker-сборки
+make shell         # диагностическая shell внутри контейнера
+make clean         # удалить локальные тестовые образы проекта
+```
+
+Образ использует Node.js `22.13.0` и pnpm `11.25.0`. Зависимости закреплены в `pnpm-lock.yaml`; при несовпадении lockfile сборка завершится ошибкой. Исходники копируются в образ, поэтому тесты не получают неявного доступа к файлам вне репозитория. Единственный bind mount — `.output/`, куда возвращаются готовые сборки и ZIP.
+
+### Запуск без Docker
+
+Docker — основной путь, но инструменты можно запустить напрямую. Требования:
+
+- Node.js `22.13.0`;
+- pnpm `11.25.0` (версия закреплена в `package.json`).
+
+Настройка:
+
+```bash
+pnpm install
+pnpm check
+```
+
+Прямые команды:
+
+```bash
+pnpm dev:chrome       # dev-режим Chrome с автоматической перезагрузкой
+pnpm dev:firefox      # dev-режим Firefox
+pnpm test             # unit-тесты расчётов
+pnpm typecheck        # проверка TypeScript
+pnpm build:all        # production-сборки Chrome и Firefox
+pnpm package          # ZIP-пакеты для публикации
+pnpm check            # полный локальный quality gate
+```
+
+Сгенерированные файлы находятся в `.output/` и не коммитятся. Chrome-сборка также подходит для Microsoft Edge. Исходный `manifest.json` не редактируется вручную: WXT генерирует его из `wxt.config.ts` и настроек в `entrypoints/`.
+
+### Структура
+
+```text
+entrypoints/           точки входа WXT и стили content script
+src/rating/            чистые функции расчёта рейтинга
+src/content.js         перенесённые DOM, парсинг и UI из v0.3.1
+src/background.js      разрешённые сетевые запросы и кэш
+tests/unit/            быстрые unit-тесты без браузера
+```
+
+`src/content.js` оставлен на JavaScript намеренно: его будем разделять и переводить на TypeScript постепенно, сохраняя поведение небольшими проверяемыми изменениями.
+
+### Данные и разрешения
+
+Расширение не отправляет телеметрию и не использует собственный аналитический сервер. Для восстановления рейтингов оно запрашивает публичные страницы команд и игроков на `rating.chgk.gg` и `rating.chgk.info`. Поэтому Firefox-сборка явно декларирует обязательное разрешение на передачу `websiteActivity`; доступ ограничен этими двумя доменами.
 
 ## Исправление v0.3.1
 
@@ -90,14 +161,15 @@ C = 0.06010
 
 Оба значения редактируются в интерфейсе.
 
-## Установка / обновление
+## Установка production-сборки вручную
 
-1. Распаковать ZIP.
-2. Открыть `chrome://extensions`.
+1. Выполнить `pnpm install` и `pnpm build:chrome`.
+2. Открыть `chrome://extensions` или `edge://extensions`.
 3. Включить **Developer mode**.
-4. Если старая версия уже установлена, удалить её или нажать **Reload** после замены папки.
-5. Нажать **Load unpacked** и выбрать папку `chgk-preliminary-rating-v0.3.1`.
-6. Обновить страницу турнира.
+4. Нажать **Load unpacked** и выбрать `.output/chrome-mv3`.
+5. Обновить страницу турнира.
+
+Для обычного распространения выполните `pnpm package` и используйте ZIP-файлы из `.output/`.
 
 ## Ограничения
 
