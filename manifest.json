@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "CHGK Preliminary Rating",
+  "version": "0.3.1",
+  "description": "Предварительная оценка RG, MP, B и D на страницах турниров rating.chgk.info; добавлен тренировочный режим с виртуальным составом из игроков базовой команды.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://rating.chgk.gg/*",
+    "https://rating.chgk.info/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://rating.chgk.info/tournament/*",
+        "https://rating.chgk.info/tournaments/*",
+        "https://rating.chgk.gg/b/tournament/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "styles.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
