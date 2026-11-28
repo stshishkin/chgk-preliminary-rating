@@ -1,6 +1,82 @@
-# CHGK Preliminary Rating v0.3.1
+# CHGK Preliminary Rating
 
-Chrome Extension (Manifest V3) для предварительной оценки `RG`, `MP`, `BP`, `B` и `D` прямо на странице турнира `rating.chgk.info/tournament/...`.
+Кросс-браузерное расширение для предварительной оценки `RG`, `MP`, `BP`, `B` и `D` прямо на странице турнира `rating.chgk.info/tournament/...`.
+
+Исходный Chrome Extension v0.3.1 сохранён в Git-теге `v0.3.1`. Текущая версия собирается из общей кодовой базы для Chrome/Edge и Firefox с помощью WXT.
+
+## Разработка
+
+Рекомендуемый способ требует только Docker и Make. Node.js, pnpm, WXT и `node_modules` устанавливаются внутрь Docker-образа и не засоряют локальную систему.
+
+Первоначальная настройка и полный набор проверок:
+
+```bash
+make check
+```
+
+Основные команды Docker-харнесса:
+
+```bash
+make test          # быстрые unit-тесты
+make typecheck     # проверка TypeScript
+make build         # production-сборки Chrome и Firefox
+make package       # ZIP-пакеты в локальной папке .output/
+make smoke         # E2E smoke-тесты в стабильных Chrome и Firefox
+make smoke-chrome  # E2E smoke-тест только в Chrome
+make smoke-firefox # E2E smoke-тест только в Firefox
+make check         # typecheck + тесты + обе сборки
+make verify        # тот же check как обязательный слой Docker-сборки
+make workflow-lint # проверка GitHub Actions workflow
+make shell         # диагностическая shell внутри контейнера
+make clean         # удалить локальные тестовые образы проекта
+```
+
+Образ использует Node.js `24.22.1` и pnpm `11.25.0`. Зависимости закреплены в `pnpm-lock.yaml`; при несовпадении lockfile сборка завершится ошибкой. Исходники копируются в образ, поэтому тесты не получают неявного доступа к файлам вне репозитория. Обычные проверки возвращают только `.output/`; browser-образ дополнительно сохраняет кеш загруженных браузеров в именованном Docker volume и screenshots ошибок в `test-results/`. `make clean` удаляет оба образа и этот кеш.
+
+### Запуск без Docker
+
+Docker — основной путь, но инструменты можно запустить напрямую. Требования:
+
+- Node.js `24.22.1`;
+- pnpm `11.25.0` (версия закреплена в `package.json`).
+
+Настройка:
+
+```bash
+pnpm install
+pnpm check
+```
+
+Прямые команды:
+
+```bash
+pnpm dev:chrome       # dev-режим Chrome с автоматической перезагрузкой
+pnpm dev:firefox      # dev-режим Firefox
+pnpm test             # unit-тесты расчётов
+pnpm typecheck        # проверка TypeScript
+pnpm build:all        # production-сборки Chrome и Firefox
+pnpm package          # ZIP-пакеты для публикации
+pnpm check            # полный локальный quality gate
+```
+
+Сгенерированные файлы находятся в `.output/` и не коммитятся. Chrome-сборка также подходит для Microsoft Edge. Исходный `manifest.json` не редактируется вручную: WXT генерирует его из `wxt.config.ts` и настроек в `entrypoints/`.
+
+### Структура
+
+```text
+entrypoints/           точки входа WXT и стили content script
+src/rating/            чистые функции расчёта рейтинга
+src/content.js         перенесённые DOM, парсинг и UI из v0.3.1
+src/background.js      разрешённые сетевые запросы и кэш
+tests/unit/            быстрые unit-тесты без браузера
+tests/e2e/             smoke-тесты собранного расширения в реальных браузерах
+```
+
+`src/content.js` оставлен на JavaScript намеренно: его будем разделять и переводить на TypeScript постепенно, сохраняя поведение небольшими проверяемыми изменениями.
+
+### Данные и разрешения
+
+Расширение не отправляет телеметрию и не использует собственный аналитический сервер. Для восстановления рейтингов оно запрашивает публичные страницы команд и игроков на `rating.chgk.gg` и `rating.chgk.info`. Поэтому Firefox-сборка явно декларирует обязательное разрешение на передачу `websiteActivity`; доступ ограничен этими двумя доменами.
 
 ## Исправление v0.3.1
 
@@ -90,14 +166,46 @@ C = 0.06010
 
 Оба значения редактируются в интерфейсе.
 
-## Установка / обновление
+## Установка production-сборки вручную
 
-1. Распаковать ZIP.
-2. Открыть `chrome://extensions`.
+1. Выполнить `pnpm install` и `pnpm build:chrome`.
+2. Открыть `chrome://extensions` или `edge://extensions`.
 3. Включить **Developer mode**.
-4. Если старая версия уже установлена, удалить её или нажать **Reload** после замены папки.
-5. Нажать **Load unpacked** и выбрать папку `chgk-preliminary-rating-v0.3.1`.
-6. Обновить страницу турнира.
+4. Нажать **Load unpacked** и выбрать `.output/chrome-mv3`.
+5. Обновить страницу турнира.
+
+Для обычного распространения выполните `make package` и используйте ZIP-файлы из `.output/`.
+
+## CI и релизы
+
+Workflow `Extension packages` можно запустить вручную на любой ветке через вкладку **Actions**. Он выполняет герметичный `make verify`, собирает архивы и сохраняет artifact `extension-packages` на 14 дней.
+
+Параллельно workflow устанавливает тестовые сборки расширения в актуальные стабильные Chrome и Firefox на GitHub-hosted runner. Оба браузера открывают локальную fixture-страницу турнира и проверяют появление панели, выбор команды, результат расчёта и реакцию счётчика на кнопку `+1`. Тестовая сборка получает доступ к `127.0.0.1` только в режиме `e2e`; production-манифест не меняется. При ошибке screenshot сохраняется отдельным artifact на 7 дней.
+
+Кроме ручного запуска и тегов, browser smoke-тесты автоматически повторяются каждый понедельник. Так несовместимость с новым стабильным браузером обнаружится до следующего релиза.
+
+При отправке тега вида `vX.Y.Z` workflow дополнительно:
+
+1. проверяет совпадение тега с `version` в `package.json`;
+2. проверяет целостность всех ZIP;
+3. создаёт `SHA256SUMS.txt`;
+4. создаёт или обновляет GitHub Release для этого тега.
+
+В release прикладываются Chrome ZIP, Firefox ZIP, архив исходников для Firefox Add-ons и файл контрольных сумм.
+
+Тег `v0.3.1` закреплён за исходным Chrome-only baseline. Первый автоматизированный кросс-браузерный релиз должен использовать новый номер версии.
+
+Пример выпуска новой версии:
+
+```bash
+# Сначала обновить version в package.json и проверить изменения.
+make check
+git add package.json
+git commit -m "Release v0.4.0"
+git tag v0.4.0
+git push origin main
+git push origin v0.4.0
+```
 
 ## Ограничения
 

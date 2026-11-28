@@ -1,0 +1,13 @@
+node_modules/
+.pnpm-store/
+.wxt/
+.output/
+coverage/
+test-results/
+web-ext-artifacts/
+web-ext.config.ts
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example

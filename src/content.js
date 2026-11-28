@@ -1,9 +1,11 @@
-(() => {
+import { browser } from "wxt/browser";
+import { rawTechnicalRating } from "./rating/technical-rating";
+
+export function runContentScript() {
   "use strict";
 
   const EXT_ID = "chgk-prelim-rating";
   const TABLE_SELECTOR = "#teams_table_new";
-  const WEIGHTS = [1, 5 / 6, 2 / 3, 1 / 2, 1 / 3, 1 / 6];
   const CACHE_NS = "chgk-pr-v3";
   const MONTHS_RU = {
     января: 0, февраля: 1, марта: 2, апреля: 3, мая: 4, июня: 5,
@@ -62,14 +64,9 @@
     return finite.length ? finite.reduce((a, b) => a + b, 0) / finite.length : null;
   }
 
-  function rawTechnicalRating(ratings) {
-    return [...ratings].filter(Number.isFinite).sort((a, b) => b - a).slice(0, 6)
-      .reduce((sum, rating, i) => sum + rating * WEIGHTS[i], 0);
-  }
-
   async function loadSettings() {
     try {
-      const stored = await chrome.storage.sync.get(DEFAULTS);
+      const stored = await browser.storage.sync.get(DEFAULTS);
       settings = {
         ...DEFAULTS,
         ...stored,
@@ -81,7 +78,7 @@
   }
 
   async function saveSettings() {
-    try { await chrome.storage.sync.set(settings); } catch (_) {}
+    try { await browser.storage.sync.set(settings); } catch (_) {}
   }
 
   function inferU() {
@@ -200,13 +197,9 @@
   }
 
   async function fetchText(url, force = false) {
-    return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type: "CHGK_FETCH_TEXT", url, force }, (resp) => {
-        if (chrome.runtime.lastError) return reject(chrome.runtime.lastError);
-        if (!resp?.ok) return reject(new Error(resp?.error || "fetch failed"));
-        resolve(resp.text);
-      });
-    });
+    const resp = await browser.runtime.sendMessage({ type: "CHGK_FETCH_TEXT", url, force });
+    if (!resp?.ok) throw new Error(resp?.error || "fetch failed");
+    return resp.text;
   }
 
   function remoteDoc(html) { return new DOMParser().parseFromString(html, "text/html"); }
@@ -302,11 +295,11 @@
   }
 
   async function cacheGet(key) {
-    try { return (await chrome.storage.local.get(key))[key] ?? null; } catch (_) { return null; }
+    try { return (await browser.storage.local.get(key))[key] ?? null; } catch (_) { return null; }
   }
 
   async function cacheSet(key, value) {
-    try { await chrome.storage.local.set({ [key]: value }); } catch (_) {}
+    try { await browser.storage.local.set({ [key]: value }); } catch (_) {}
   }
 
   async function getTeamProfile(teamId, releaseDate, force = false) {
@@ -668,9 +661,9 @@
   }
 
   async function clearRealCache() {
-    const all = await chrome.storage.local.get(null);
+    const all = await browser.storage.local.get(null);
     const keys = Object.keys(all).filter((k) => k.startsWith(`${CACHE_NS}:`));
-    if (keys.length) await chrome.storage.local.remove(keys);
+    if (keys.length) await browser.storage.local.remove(keys);
     realRgByTeam.clear();
     progress = { done: 0, total: 0, failed: 0 };
     render();
@@ -1077,4 +1070,4 @@
   }
 
   init().catch((e) => console.error("[CHGK prelim v0.3.1]", e));
-})();
+}

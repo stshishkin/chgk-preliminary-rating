@@ -1,0 +1,9 @@
+.git
+.wxt
+.output
+.pnpm-store
+node_modules
+coverage
+web-ext-artifacts
+*.log
+.DS_Store
