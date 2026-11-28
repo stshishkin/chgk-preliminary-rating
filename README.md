@@ -23,6 +23,7 @@ make build         # production-сборки Chrome и Firefox
 make package       # ZIP-пакеты в локальной папке .output/
 make check         # typecheck + тесты + обе сборки
 make verify        # тот же check как обязательный слой Docker-сборки
+make workflow-lint # проверка GitHub Actions workflow
 make shell         # диагностическая shell внутри контейнера
 make clean         # удалить локальные тестовые образы проекта
 ```
@@ -169,7 +170,34 @@ C = 0.06010
 4. Нажать **Load unpacked** и выбрать `.output/chrome-mv3`.
 5. Обновить страницу турнира.
 
-Для обычного распространения выполните `pnpm package` и используйте ZIP-файлы из `.output/`.
+Для обычного распространения выполните `make package` и используйте ZIP-файлы из `.output/`.
+
+## CI и релизы
+
+Workflow `Extension packages` можно запустить вручную на любой ветке через вкладку **Actions**. Он выполняет герметичный `make verify`, собирает архивы и сохраняет artifact `extension-packages` на 14 дней.
+
+При отправке тега вида `vX.Y.Z` workflow дополнительно:
+
+1. проверяет совпадение тега с `version` в `package.json`;
+2. проверяет целостность всех ZIP;
+3. создаёт `SHA256SUMS.txt`;
+4. создаёт или обновляет GitHub Release для этого тега.
+
+В release прикладываются Chrome ZIP, Firefox ZIP, архив исходников для Firefox Add-ons и файл контрольных сумм.
+
+Тег `v0.3.1` закреплён за исходным Chrome-only baseline. Первый автоматизированный кросс-браузерный релиз должен использовать новый номер версии.
+
+Пример выпуска новой версии:
+
+```bash
+# Сначала обновить version в package.json и проверить изменения.
+make check
+git add package.json
+git commit -m "Release v0.4.0"
+git tag v0.4.0
+git push origin main
+git push origin v0.4.0
+```
 
 ## Ограничения
 

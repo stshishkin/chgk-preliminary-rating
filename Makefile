@@ -1,6 +1,7 @@
-.PHONY: image verify check test typecheck build package shell clean
+.PHONY: image verify check test typecheck build package workflow-lint shell clean
 
 IMAGE ?= chgk-preliminary-rating-test
+ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 OUTPUT_DIR := $(CURDIR)/.output
 RUN := docker run --rm --init --volume "$(OUTPUT_DIR):/app/.output" $(IMAGE)
 
@@ -25,6 +26,9 @@ build: image
 
 package: image
 	$(RUN) pnpm package
+
+workflow-lint:
+	docker run --rm --volume "$(CURDIR):/repo" --workdir /repo $(ACTIONLINT_IMAGE) -color
 
 shell: image
 	$(RUN) sh
