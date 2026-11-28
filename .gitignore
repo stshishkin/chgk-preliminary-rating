@@ -3,6 +3,7 @@ node_modules/
 .wxt/
 .output/
 coverage/
+test-results/
 web-ext-artifacts/
 web-ext.config.ts
 .DS_Store

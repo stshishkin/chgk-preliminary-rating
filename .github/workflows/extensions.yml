@@ -5,6 +5,8 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
@@ -16,6 +18,7 @@ concurrency:
 jobs:
   build:
     name: Verify and package
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -74,10 +77,53 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  smoke:
+    name: Smoke test (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox]
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.22.1
+
+      - name: Set up pnpm
+        shell: bash
+        run: |
+          npm install --global --force corepack@0.36.0
+          corepack enable
+          corepack prepare pnpm@11.25.0 --activate
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run postinstall
+
+      - name: Run extension smoke test
+        run: pnpm smoke:${{ matrix.browser }}
+
+      - name: Upload failure screenshot
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: smoke-failure-${{ matrix.browser }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   release:
     name: Publish GitHub Release
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

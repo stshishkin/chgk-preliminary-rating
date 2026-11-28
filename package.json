@@ -5,7 +5,7 @@
   "description": "Cross-browser extension for preliminary CHGK rating calculations",
   "type": "module",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=24.22.1 <25"
   },
   "packageManager": "pnpm@11.25.0",
   "scripts": {
@@ -15,6 +15,8 @@
     "build": "wxt build",
     "build:chrome": "wxt build -b chrome",
     "build:firefox": "wxt build -b firefox",
+    "build:e2e:chrome": "wxt build -b chrome --mode e2e",
+    "build:e2e:firefox": "wxt build -b firefox --mode e2e",
     "build:all": "pnpm build:chrome && pnpm build:firefox",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -22,6 +24,8 @@
     "zip:chrome": "wxt zip -b chrome",
     "zip:firefox": "wxt zip -b firefox",
     "package": "pnpm zip:chrome && pnpm zip:firefox",
+    "smoke:chrome": "pnpm build:e2e:chrome && node tests/e2e/smoke.mjs chrome",
+    "smoke:firefox": "pnpm build:e2e:firefox && node tests/e2e/smoke.mjs firefox",
     "postinstall": "wxt prepare"
   },
   "devDependencies": {
@@ -29,6 +33,7 @@
     "vite": "8.2.0",
     "vitest": "4.1.10",
     "web-ext": "10.8.0",
+    "webdriverio": "10.2.0",
     "wxt": "0.21.5"
   }
 }
