@@ -410,7 +410,7 @@ export function runContentScript() {
       await saveSettings();
     } catch (e) {
       trainingRoster = null;
-      trainingError = String(e?.message || e);
+      trainingError = `Не удалось загрузить данные rating.chgk.gg: ${String(e?.message || e)}`;
     } finally {
       trainingLoading = false;
       render();
@@ -679,7 +679,7 @@ export function runContentScript() {
     panel = document.createElement("section");
     panel.id = `${EXT_ID}-panel`;
     panel.innerHTML = `
-      <div class="chgk-pr-header"><div><strong>CHGK ≈ Rating</strong><span class="chgk-pr-version">v0.3.1</span></div><button class="chgk-pr-icon-btn" data-action="collapse">−</button></div>
+      <div class="chgk-pr-header"><div><strong>CHGK ≈ Rating</strong><span class="chgk-pr-version">v0.3.2</span></div><button class="chgk-pr-icon-btn" data-action="collapse">−</button></div>
       <div class="chgk-pr-body">
         <div class="chgk-pr-mode-tabs">
           <button type="button" data-mode="normal">По команде в таблице</button>
@@ -992,10 +992,14 @@ export function runContentScript() {
       const warnings = [];
       if (!settings.trainingMode) {
         const selectedReal = realRgByTeam.get(settings.targetTeamId);
-        if (result.rgSource === "technical") warnings.push("RG выбранной команды пока приблизительный: загрузите реальные RG.");
+        if (result.rgSource === "technical") {
+          warnings.push(selectedReal?.error
+            ? "Точные данные rating.chgk.gg недоступны; используется техническая оценка RG по составу на странице."
+            : "RG выбранной команды пока приблизительный: загрузите реальные RG.");
+        }
         if (selectedReal?.source === "real") warnings.push(`R=${formatNumber(selectedReal.r,0)}, RT≈${formatNumber(selectedReal.rt,0)}, RB≈${formatNumber(selectedReal.rb,0)}, RX≈${formatNumber(selectedReal.rx,0)}.`);
         if (selectedReal?.source === "rt-noncontinuous") warnings.push(`Состав не проходит критерий преемственности: базовых ${selectedReal.baseCount}, легионеров ${selectedReal.legionnaires}; используется RT.`);
-        if (selectedReal?.error) warnings.push(`Ошибка RG: ${selectedReal.error}`);
+        if (selectedReal?.error) warnings.push(`Ошибка загрузки: ${selectedReal.error}`);
       } else {
         const info = result.training;
         if (trainingError) warnings.push(trainingError);
@@ -1069,5 +1073,5 @@ export function runContentScript() {
     if (tbody) new MutationObserver(scheduleRefresh).observe(tbody, { childList: true, subtree: true });
   }
 
-  init().catch((e) => console.error("[CHGK prelim v0.3.1]", e));
+  init().catch((e) => console.error("[CHGK prelim v0.3.2]", e));
 }
