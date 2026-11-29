@@ -8,6 +8,7 @@ import {
   selectRatingInterval
 } from "./rating/release-parameters";
 import { rawTechnicalRating } from "./rating/technical-rating";
+import { detectTournamentU, IN_PERSON_U, tournamentUFromTypeName } from "./rating/tournament-type";
 
 export function runContentScript() {
   "use strict";
@@ -106,11 +107,61 @@ export function runContentScript() {
     try { await browser.storage.sync.set(settings); } catch (_) {}
   }
 
+  function explicitTournamentTypeTexts(root) {
+    const texts = [];
+    root.querySelectorAll("[data-tournament-type], .tournament-type, #tournament-type, #tournament_type").forEach((element) => {
+      texts.push(element.getAttribute("data-tournament-type") || element.textContent || "");
+    });
+
+    root.querySelectorAll("dt, th, label, strong, b").forEach((element) => {
+      const label = String(element.textContent || "").trim();
+      if (!/^тип(?:\s+турнира)?\s*:?$/iu.test(label)) return;
+      texts.push(`${label} ${element.nextElementSibling?.textContent || ""} ${element.parentElement?.textContent || ""}`);
+    });
+    return texts;
+  }
+
+  function tournamentContentText(root) {
+    const clone = root.cloneNode(true);
+    clone.querySelectorAll([
+      `#${EXT_ID}-panel`,
+      TABLE_SELECTOR,
+      "nav",
+      "header",
+      "footer",
+      "aside",
+      "form",
+      "script",
+      "style",
+      "select",
+      "option",
+      '[role="navigation"]',
+      ".navbar",
+      ".sidebar",
+      ".dropdown-menu"
+    ].join(",")).forEach((element) => element.remove());
+    return String(clone.textContent || "").slice(0, 10000);
+  }
+
   function inferU() {
-    const text = `${document.title} ${document.body?.innerText?.slice(0, 5000) || ""}`.toLowerCase();
-    if (text.includes("строго") && text.includes("синхрон")) return 2 / 3;
-    if (text.includes("синхрон")) return 1 / 2;
-    return 1;
+    const typeElement = document.querySelector("body > main > div.tournament_info > div.underline > div.type");
+    const structuredType = tournamentUFromTypeName(typeElement?.textContent || "");
+    if (structuredType != null) return structuredType;
+
+    const root = document.querySelector("main") || document.body;
+    if (!root) return IN_PERSON_U;
+
+    for (const text of explicitTournamentTypeTexts(root)) {
+      const detected = detectTournamentU(text);
+      if (detected != null) return detected;
+    }
+
+    const evidence = [
+      document.querySelector("main h1, h1")?.textContent || "",
+      document.title,
+      tournamentContentText(root)
+    ].join(" ");
+    return detectTournamentU(evidence) ?? IN_PERSON_U;
   }
 
   function currentU() {

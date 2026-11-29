@@ -101,6 +101,7 @@ try {
   );
   assert.equal(await panel.$('[data-field="q"]').isEnabled(), false);
   assert.equal(await panel.$('[data-field="c"]').isEnabled(), false);
+  assert.match(await panel.$('[data-role="details"]').getText(), /U:\s*1[.,]000/);
 
   const rating = await panel.$('[data-metric="rg"]').getText();
   const delta = await panel.$('[data-metric="d"]').getText();
