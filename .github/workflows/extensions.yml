@@ -130,6 +130,9 @@ jobs:
       contents: write
 
     steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
       - name: Download verified packages
         uses: actions/download-artifact@v8.0.2
         with:
@@ -142,11 +145,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
+          notes_file="release-notes/${GITHUB_REF_NAME}.md"
+          if [[ ! -f "$notes_file" ]]; then
+            echo "Release notes not found: $notes_file" >&2
+            exit 1
+          fi
+
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+            gh release edit "$GITHUB_REF_NAME" \
+              --notes-file "$notes_file" \
+              --title "CHGK Preliminary Rating $GITHUB_REF_NAME"
           else
             gh release create "$GITHUB_REF_NAME" release-assets/* \
               --verify-tag \
-              --generate-notes \
+              --notes-file "$notes_file" \
               --title "CHGK Preliminary Rating $GITHUB_REF_NAME"
           fi

@@ -1,8 +1,9 @@
 "use strict";
 
 import { browser } from "wxt/browser";
+import { BACKGROUND_FETCH_HOSTS } from "./hosts";
 
-const ALLOWED_HOSTS = new Set(["rating.chgk.gg", "rating.chgk.info"]);
+const ALLOWED_HOSTS = new Set(BACKGROUND_FETCH_HOSTS);
 const memoryCache = new Map();
 const TTL_MS = 15 * 60 * 1000;
 
