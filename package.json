@@ -1,6 +1,6 @@
 {
   "name": "chgk-preliminary-rating",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Cross-browser extension for preliminary CHGK rating calculations",
   "type": "module",

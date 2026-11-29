@@ -93,6 +93,15 @@ try {
     /Smoke Team \(#103759\)/,
   );
 
+  await panel.$(".chgk-pr-settings summary").click();
+  assert.equal(await panel.$('[data-field="parametersMode"]').getValue(), "auto");
+  assert.match(
+    await panel.$('[data-role="modelParametersStatus"]').getText(),
+    /Q=0[.,]36624.*C=0[.,]06010.*резервные значения/,
+  );
+  assert.equal(await panel.$('[data-field="q"]').isEnabled(), false);
+  assert.equal(await panel.$('[data-field="c"]').isEnabled(), false);
+
   const rating = await panel.$('[data-metric="rg"]').getText();
   const delta = await panel.$('[data-metric="d"]').getText();
   assert.notEqual(rating, "—", "RG was not calculated");

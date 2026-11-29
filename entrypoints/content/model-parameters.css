@@ -1,0 +1,20 @@
+.chgk-pr-model-status {
+  margin: -2px 0 9px;
+  padding: 6px 7px;
+  border-radius: 6px;
+  background: #f1f5f2;
+  color: #3f5d48;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.chgk-pr-model-status.is-warning {
+  background: #fff3df;
+  color: #8a4d14;
+}
+
+#chgk-prelim-rating-panel input:disabled {
+  background: #f2f0e9;
+  color: #675f4c;
+  cursor: not-allowed;
+}

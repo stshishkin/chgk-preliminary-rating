@@ -1,4 +1,12 @@
 import { browser } from "wxt/browser";
+import {
+  calculateC,
+  FALLBACK_C,
+  FALLBACK_Q,
+  parseReleasesResponse,
+  parseTopTeamRatings,
+  selectRatingInterval
+} from "./rating/release-parameters";
 import { rawTechnicalRating } from "./rating/technical-rating";
 
 export function runContentScript() {
@@ -7,14 +15,17 @@ export function runContentScript() {
   const EXT_ID = "chgk-prelim-rating";
   const TABLE_SELECTOR = "#teams_table_new";
   const CACHE_NS = "chgk-pr-v3";
+  const RELEASE_CATALOG_TTL_MS = 6 * 60 * 60 * 1000;
+  const LIVE_RELEASE_PARAMETERS = import.meta.env.MODE !== "e2e";
   const MONTHS_RU = {
     января: 0, февраля: 1, марта: 2, апреля: 3, мая: 4, июня: 5,
     июля: 6, августа: 7, сентября: 8, октября: 9, ноября: 10, декабря: 11
   };
 
   const DEFAULTS = {
-    q: 0.36624,
-    c: 0.06010,
+    q: FALLBACK_Q,
+    c: FALLBACK_C,
+    parametersMode: "auto",
     uMode: "auto",
     includeUnplayedInField: true,
     targetTeamId: "103759",
@@ -38,6 +49,15 @@ export function runContentScript() {
   let trainingRoster = null;
   let trainingLoading = false;
   let trainingError = "";
+  let modelParameters = {
+    q: FALLBACK_Q,
+    c: FALLBACK_C,
+    source: "fallback",
+    baseRelease: null,
+    targetRelease: null,
+    error: null
+  };
+  let modelParametersLoading = false;
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -66,10 +86,15 @@ export function runContentScript() {
 
   async function loadSettings() {
     try {
-      const stored = await browser.storage.sync.get(DEFAULTS);
+      const stored = await browser.storage.sync.get(null);
+      const legacyManualParameters =
+        stored.parametersMode == null &&
+        ((Number.isFinite(Number(stored.q)) && Number(stored.q) !== DEFAULTS.q) ||
+          (Number.isFinite(Number(stored.c)) && Number(stored.c) !== DEFAULTS.c));
       settings = {
         ...DEFAULTS,
         ...stored,
+        parametersMode: stored.parametersMode || (legacyManualParameters ? "manual" : "auto"),
         rgOverrides: { ...DEFAULTS.rgOverrides, ...(stored.rgOverrides || {}) }
       };
     } catch (_) {
@@ -117,6 +142,13 @@ export function runContentScript() {
     return `${dd}.${mm}.${date.getUTCFullYear()}`;
   }
 
+  function datePartsToIso(parts) {
+    if (!parts) return "";
+    const mm = String(parts.month + 1).padStart(2, "0");
+    const dd = String(parts.day).padStart(2, "0");
+    return `${parts.year}-${mm}-${dd}`;
+  }
+
   function releaseDateToIso(ddmmyyyy) {
     const m = ddmmyyyy?.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
     return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
@@ -127,7 +159,7 @@ export function runContentScript() {
     return m ? `${m[3]}.${m[2]}.${m[1]}` : "";
   }
 
-  function inferredReleaseDate() {
+  function fallbackReleaseDate() {
     if (settings.releaseDateOverride) return isoToReleaseDate(settings.releaseDateOverride);
     const spans = [...document.querySelectorAll(".dates .datetime")];
     const end = parseRuDateTime(spans[1]?.textContent || "");
@@ -140,12 +172,29 @@ export function runContentScript() {
     });
   }
 
-  function latestReleaseNow() {
+  function inferredReleaseDate() {
+    if (settings.releaseDateOverride) return isoToReleaseDate(settings.releaseDateOverride);
+    if (modelParameters.baseRelease?.date) return isoToReleaseDate(modelParameters.baseRelease.date);
+    return fallbackReleaseDate();
+  }
+
+  function tournamentEndIsoDate() {
+    const spans = [...document.querySelectorAll(".dates .datetime")];
+    const end = parseRuDateTime(spans[1]?.textContent || "");
+    if (end) return datePartsToIso(end);
+
     const nowMsk = new Date(Date.now() + 3 * 3600000);
-    return computeReleaseFromMoscowLocal({
-      year: nowMsk.getUTCFullYear(), month: nowMsk.getUTCMonth(), day: nowMsk.getUTCDate(),
-      hour: nowMsk.getUTCHours(), minute: nowMsk.getUTCMinutes()
+    return datePartsToIso({
+      year: nowMsk.getUTCFullYear(), month: nowMsk.getUTCMonth(), day: nowMsk.getUTCDate()
     });
+  }
+
+  function activeQ() {
+    return settings.parametersMode === "manual" ? Number(settings.q) : Number(modelParameters.q);
+  }
+
+  function activeC() {
+    return settings.parametersMode === "manual" ? Number(settings.c) : Number(modelParameters.c);
   }
 
   function getTable() { return document.querySelector(TABLE_SELECTOR); }
@@ -302,6 +351,149 @@ export function runContentScript() {
     try { await browser.storage.local.set({ [key]: value }); } catch (_) {}
   }
 
+  async function fetchJson(url, force = false) {
+    const text = await fetchText(url, force);
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      throw new Error(`Некорректный JSON от ${new URL(url).hostname}.`);
+    }
+  }
+
+  async function getReleaseCatalog(force = false) {
+    const key = `${CACHE_NS}:release-catalog`;
+    const cached = await cacheGet(key);
+    const cachedAge = Date.now() - Number(cached?.fetchedAt || 0);
+
+    if (!force && cached?.payload && cachedAge >= 0 && cachedAge < RELEASE_CATALOG_TTL_MS) {
+      return { releases: parseReleasesResponse(cached.payload), source: "cache", warning: null };
+    }
+
+    try {
+      const payload = await fetchJson("https://rating.chgk.gg/api/v1/b/releases", force);
+      const releases = parseReleasesResponse(payload);
+      await cacheSet(key, { fetchedAt: Date.now(), payload });
+      return { releases, source: "api", warning: null };
+    } catch (error) {
+      if (cached?.payload) {
+        return {
+          releases: parseReleasesResponse(cached.payload),
+          source: "cache",
+          warning: `Не удалось обновить список релизов: ${String(error?.message || error)}`
+        };
+      }
+      throw error;
+    }
+  }
+
+  async function resolveAutomaticModelParameters(force = false) {
+    const catalog = await getReleaseCatalog(force);
+    const selection = settings.releaseDateOverride
+      ? { baseReleaseDate: settings.releaseDateOverride }
+      : { tournamentEndDate: tournamentEndIsoDate() };
+    const interval = selectRatingInterval(catalog.releases, selection);
+    if (!interval) throw new Error("Не удалось подобрать пару рейтинговых релизов.");
+
+    const { baseRelease, targetRelease } = interval;
+    const key = `${CACHE_NS}:model-parameters:${baseRelease.id}:${targetRelease.id}`;
+    const fingerprint = `${baseRelease.updatedAt || ""}|${targetRelease.updatedAt || ""}`;
+    const cached = await cacheGet(key);
+
+    if (!force && cached?.fingerprint === fingerprint && Number.isFinite(cached.q) && Number.isFinite(cached.c)) {
+      return {
+        q: cached.q,
+        c: cached.c,
+        source: "cache",
+        baseRelease,
+        targetRelease,
+        error: catalog.warning
+      };
+    }
+
+    try {
+      const payload = await fetchJson(
+        `https://rating.chgk.gg/api/v1/b/teams/${baseRelease.id}?page=1&page_size=15`,
+        force
+      );
+      const c = calculateC(parseTopTeamRatings(payload));
+      const resolved = {
+        q: targetRelease.q,
+        c,
+        fingerprint,
+        savedAt: Date.now()
+      };
+      await cacheSet(key, resolved);
+      return {
+        q: resolved.q,
+        c: resolved.c,
+        source: catalog.source === "api" ? "api" : "cache",
+        baseRelease,
+        targetRelease,
+        error: catalog.warning
+      };
+    } catch (error) {
+      if (Number.isFinite(cached?.q) && Number.isFinite(cached?.c)) {
+        return {
+          q: cached.q,
+          c: cached.c,
+          source: "cache",
+          baseRelease,
+          targetRelease,
+          error: `Не удалось обновить параметры: ${String(error?.message || error)}`
+        };
+      }
+      throw error;
+    }
+  }
+
+  async function refreshModelParameters(force = false) {
+    const previousBaseDate = modelParameters.baseRelease?.date || null;
+    modelParametersLoading = true;
+
+    try {
+      if (settings.parametersMode === "manual") {
+        modelParameters = {
+          q: Number(settings.q) || FALLBACK_Q,
+          c: Number(settings.c) || FALLBACK_C,
+          source: "manual",
+          baseRelease: null,
+          targetRelease: null,
+          error: null
+        };
+      } else if (!LIVE_RELEASE_PARAMETERS) {
+        modelParameters = {
+          q: FALLBACK_Q,
+          c: FALLBACK_C,
+          source: "fallback",
+          baseRelease: null,
+          targetRelease: null,
+          error: null
+        };
+      } else {
+        modelParameters = await resolveAutomaticModelParameters(force);
+      }
+    } catch (error) {
+      modelParameters = {
+        q: FALLBACK_Q,
+        c: FALLBACK_C,
+        source: "fallback",
+        baseRelease: null,
+        targetRelease: null,
+        error: String(error?.message || error)
+      };
+    } finally {
+      modelParametersLoading = false;
+    }
+
+    const nextBaseDate = modelParameters.baseRelease?.date || null;
+    if (previousBaseDate && previousBaseDate !== nextBaseDate) {
+      realRgByTeam.clear();
+      trainingRoster = null;
+      trainingError = "";
+    }
+    render();
+  }
+
   async function getTeamProfile(teamId, releaseDate, force = false) {
     const key = `${CACHE_NS}:team:${releaseDate}:${teamId}`;
     if (!force) {
@@ -430,8 +622,8 @@ export function runContentScript() {
 
     const actualRaw = rawTechnicalRating(selected.map((p) => p.rating));
     const baseRaw = rawTechnicalRating(trainingRoster.players.map((p) => p.rating));
-    const rt = settings.q * actualRaw;
-    const rb = settings.q * baseRaw;
+    const rt = activeQ() * actualRaw;
+    const rb = activeQ() * baseRaw;
     const r = trainingRoster.teamRating;
     const continuous = selected.length >= 3;
 
@@ -465,7 +657,7 @@ export function runContentScript() {
 
     const actual = await actualRatingsAtRelease(row, releaseDate, force);
     const actualRaw = rawTechnicalRating(actual.map((p) => p.releaseRating));
-    const rt = settings.q * actualRaw;
+    const rt = activeQ() * actualRaw;
     if (!actualRaw) return null;
 
     const profile = await getTeamProfile(row.teamId, releaseDate, force);
@@ -498,7 +690,7 @@ export function runContentScript() {
     }));
 
     const baseRaw = rawTechnicalRating(baseRatings);
-    const rb = settings.q * baseRaw;
+    const rb = activeQ() * baseRaw;
     if (!baseRaw || !rb) {
       return { rg: rt, rt, rb, r: teamRating, actualRaw, baseRaw, source: "rt-zero-rb", releaseDate, continuous };
     }
@@ -520,7 +712,7 @@ export function runContentScript() {
     if (Number.isFinite(row.officialRg) && row.officialRg > 0) return { value: row.officialRg, source: "official" };
     const real = realRgByTeam.get(row.teamId);
     if (Number.isFinite(real?.rg) && real.rg > 0) return { value: real.rg, source: real.source === "real" ? "real" : real.source };
-    if (row.rawTechnical > 0) return { value: settings.q * row.rawTechnical, source: "technical" };
+    if (row.rawTechnical > 0) return { value: activeQ() * row.rawTechnical, source: "technical" };
     return { value: null, source: "missing" };
   }
 
@@ -537,7 +729,7 @@ export function runContentScript() {
       if (!Number.isInteger(position) || position < 1 || position > rgs.length) return null;
       let sum = 0;
       for (let j = 0; j < 15 && position - 1 + j < rgs.length; j++) sum += rgs[position - 1 + j] / (2 ** j);
-      return settings.c * sum;
+      return activeC() * sum;
     };
   }
 
@@ -679,7 +871,7 @@ export function runContentScript() {
     panel = document.createElement("section");
     panel.id = `${EXT_ID}-panel`;
     panel.innerHTML = `
-      <div class="chgk-pr-header"><div><strong>CHGK ≈ Rating</strong><span class="chgk-pr-version">v0.3.2</span></div><button class="chgk-pr-icon-btn" data-action="collapse">−</button></div>
+      <div class="chgk-pr-header"><div><strong>CHGK ≈ Rating</strong><span class="chgk-pr-version">v0.3.3</span></div><button class="chgk-pr-icon-btn" data-action="collapse">−</button></div>
       <div class="chgk-pr-body">
         <div class="chgk-pr-mode-tabs">
           <button type="button" data-mode="normal">По команде в таблице</button>
@@ -712,14 +904,16 @@ export function runContentScript() {
         <div class="chgk-pr-realbox"><div><strong>Реальный RG поля</strong><span data-role="realStatus">—</span></div><div class="chgk-pr-progress"><i data-role="progressBar"></i></div><div class="chgk-pr-actions"><button data-action="resolveAll">Загрузить RG всех</button><button data-action="resolveSelected" data-section="normal">RG выбранной</button></div></div>
         <div class="chgk-pr-submetrics" data-role="details"></div><div class="chgk-pr-warning" data-role="warning"></div><div class="chgk-pr-compare" data-role="compare"></div>
         <details class="chgk-pr-settings"><summary>Настройки модели</summary>
-          <label class="chgk-pr-field"><span>Релиз рейтинга</span><input type="date" data-field="releaseDate"></label>
+          <label class="chgk-pr-field"><span>Параметры Q/C</span><select data-field="parametersMode"><option value="auto">автоматически из rating.chgk.gg</option><option value="manual">задать вручную</option></select></label>
+          <div class="chgk-pr-model-status" data-role="modelParametersStatus"></div>
+          <label class="chgk-pr-field"><span>Базовый релиз рейтинга</span><input type="date" data-field="releaseDate"></label>
           <label class="chgk-pr-field" data-section="normal"><span>RG выбранной команды (override)</span><input type="number" min="1" step="1" data-field="rgOverride" placeholder="авто"></label>
           <div class="chgk-pr-two"><label class="chgk-pr-field"><span>Q</span><input type="number" min="0" step="0.00001" data-field="q"></label><label class="chgk-pr-field"><span>C</span><input type="number" min="0" step="0.00001" data-field="c"></label></div>
           <label class="chgk-pr-field"><span>Коэффициент U</span><select data-field="uMode"><option value="auto">авто</option><option value="0.5">1/2 — синхрон</option><option value="0.6666666666666666">2/3 — строгий</option><option value="1">1 — очный</option></select></label>
           <label class="chgk-pr-check"><input type="checkbox" data-field="includeUnplayed"><span>Учитывать команды без результата в силе поля</span></label>
           <label class="chgk-pr-check"><input type="checkbox" data-field="realRgEnabled"><span>Использовать восстановленный реальный RG</span></label>
           <label class="chgk-pr-check"><input type="checkbox" data-field="autoResolveAll"><span>Автоматически загружать RG всех видимых команд</span></label>
-          <div class="chgk-pr-actions"><button data-action="refresh">Пересчитать</button><button data-action="clearOverride" data-section="normal">Сбросить RG override</button><button data-action="clearCache">Сбросить кеш RG</button><button data-action="copy">Копировать расчёт</button></div>
+          <div class="chgk-pr-actions"><button data-action="refresh">Пересчитать</button><button data-action="refreshParameters">Обновить Q/C</button><button data-action="clearOverride" data-section="normal">Сбросить RG override</button><button data-action="clearCache">Сбросить кеш</button><button data-action="copy">Копировать расчёт</button></div>
         </details>
       </div>`;
     document.body.appendChild(panel);
@@ -800,8 +994,20 @@ export function runContentScript() {
       }
       render();
     }));
-    q('[data-field="q"]').addEventListener("change", async (e) => { if (Number(e.target.value) > 0) settings.q = Number(e.target.value); realRgByTeam.clear(); await saveSettings(); render(); if (settings.autoResolveAll) resolveAll(false); });
-    q('[data-field="c"]').addEventListener("change", async (e) => { if (Number(e.target.value) > 0) settings.c = Number(e.target.value); await saveSettings(); render(); });
+    q('[data-field="parametersMode"]').addEventListener("change", async (e) => {
+      settings.parametersMode = e.target.value === "manual" ? "manual" : "auto";
+      realRgByTeam.clear();
+      trainingRoster = null;
+      trainingError = "";
+      await saveSettings();
+      await refreshModelParameters(settings.parametersMode === "auto");
+      populateInputs(panel);
+      render();
+      if (settings.autoResolveAll) resolveAll(false);
+      if (settings.trainingMode) loadTrainingRoster(false);
+    });
+    q('[data-field="q"]').addEventListener("change", async (e) => { if (settings.parametersMode === "manual" && Number(e.target.value) > 0) settings.q = Number(e.target.value); realRgByTeam.clear(); await saveSettings(); await refreshModelParameters(false); render(); if (settings.autoResolveAll) resolveAll(false); });
+    q('[data-field="c"]').addEventListener("change", async (e) => { if (settings.parametersMode === "manual" && Number(e.target.value) > 0) settings.c = Number(e.target.value); await saveSettings(); await refreshModelParameters(false); render(); });
     q('[data-field="uMode"]').addEventListener("change", async (e) => { settings.uMode = e.target.value; await saveSettings(); render(); });
     q('[data-field="includeUnplayed"]').addEventListener("change", async (e) => { settings.includeUnplayedInField = e.target.checked; await saveSettings(); render(); });
     q('[data-field="realRgEnabled"]').addEventListener("change", async (e) => { settings.realRgEnabled = e.target.checked; await saveSettings(); render(); if (e.target.checked) resolveAll(false); });
@@ -812,6 +1018,8 @@ export function runContentScript() {
       trainingRoster = null;
       trainingError = "";
       await saveSettings();
+      await refreshModelParameters(true);
+      populateInputs(panel);
       render();
       if (settings.autoResolveAll) resolveAll(false);
       if (settings.trainingMode) loadTrainingRoster(false);
@@ -821,7 +1029,20 @@ export function runContentScript() {
     q('[data-action="resolveSelected"]').addEventListener("click", () => resolveSelected(true));
     q('[data-action="refresh"]').addEventListener("click", () => refreshFromPage(true));
     q('[data-action="clearOverride"]').addEventListener("click", async () => { settings.rgOverrides = { ...(settings.rgOverrides || {}) }; delete settings.rgOverrides[settings.targetTeamId]; q('[data-field="rgOverride"]').value = ""; await saveSettings(); render(); });
-    q('[data-action="clearCache"]').addEventListener("click", async () => { await clearRealCache(); if (settings.autoResolveAll) resolveAll(true); });
+    q('[data-action="refreshParameters"]').addEventListener("click", async () => {
+      await refreshModelParameters(true);
+      populateInputs(panel);
+      realRgByTeam.clear();
+      trainingRoster = null;
+      if (settings.autoResolveAll) resolveAll(false);
+      if (settings.trainingMode) loadTrainingRoster(false);
+    });
+    q('[data-action="clearCache"]').addEventListener("click", async () => {
+      await clearRealCache();
+      await refreshModelParameters(true);
+      populateInputs(panel);
+      if (settings.autoResolveAll) resolveAll(true);
+    });
     q('[data-action="copy"]').addEventListener("click", async (e) => {
       const result = settings.trainingMode
         ? calculateTraining(scenarioTaken, settings.includeUnplayedInField)
@@ -834,6 +1055,13 @@ export function runContentScript() {
         teamId: settings.trainingMode ? settings.trainingTeamId : settings.targetTeamId,
         selectedPlayers: settings.trainingMode ? selectedTrainingPlayers() : undefined,
         taken: scenarioTaken,
+        modelParameters: {
+          q: activeQ(),
+          c: activeC(),
+          source: modelParameters.source,
+          baseRelease: modelParameters.baseRelease?.date || inferredReleaseDate(),
+          targetRelease: modelParameters.targetRelease?.date || null
+        },
         result,
         realRg: real
       }, null, 2));
@@ -855,8 +1083,12 @@ export function runContentScript() {
   }
 
   function populateInputs(panel) {
-    panel.querySelector('[data-field="q"]').value = settings.q;
-    panel.querySelector('[data-field="c"]').value = settings.c;
+    const manualParameters = settings.parametersMode === "manual";
+    panel.querySelector('[data-field="parametersMode"]').value = manualParameters ? "manual" : "auto";
+    panel.querySelector('[data-field="q"]').value = activeQ();
+    panel.querySelector('[data-field="c"]').value = activeC();
+    panel.querySelector('[data-field="q"]').disabled = !manualParameters;
+    panel.querySelector('[data-field="c"]').disabled = !manualParameters;
     panel.querySelector('[data-field="uMode"]').value = settings.uMode;
     panel.querySelector('[data-field="includeUnplayed"]').checked = settings.includeUnplayedInField;
     panel.querySelector('[data-field="realRgEnabled"]').checked = settings.realRgEnabled;
@@ -864,6 +1096,35 @@ export function runContentScript() {
     panel.querySelector('[data-field="releaseDate"]').value = settings.releaseDateOverride || releaseDateToIso(inferredReleaseDate());
     panel.querySelector('[data-field="rgOverride"]').value = settings.rgOverrides?.[settings.targetTeamId] || "";
     panel.querySelector('[data-field="trainingTeamId"]').value = settings.trainingTeamId || "103759";
+  }
+
+  function renderModelParametersUi(panel) {
+    const status = panel.querySelector('[data-role="modelParametersStatus"]');
+    if (!status) return;
+    if (modelParametersLoading) {
+      status.textContent = "Загружаю параметры рейтингового интервала…";
+      status.classList.remove("is-warning");
+      return;
+    }
+
+    const source = ({
+      api: "API rating.chgk.gg",
+      cache: "кеш",
+      manual: "ручные значения",
+      fallback: "резервные значения"
+    })[modelParameters.source] || modelParameters.source;
+    const bits = [
+      `Q=${formatNumber(activeQ(), 5)}`,
+      `C=${formatNumber(activeC(), 5)}`,
+      source
+    ];
+    if (modelParameters.baseRelease?.date && modelParameters.targetRelease?.date) {
+      bits.push(
+        `${isoToReleaseDate(modelParameters.baseRelease.date)} → ${isoToReleaseDate(modelParameters.targetRelease.date)}`
+      );
+    }
+    status.textContent = bits.join(" · ") + (modelParameters.error ? ` · ${modelParameters.error}` : "");
+    status.classList.toggle("is-warning", modelParameters.source === "fallback" || !!modelParameters.error);
   }
 
   function renderModeUi(panel) {
@@ -945,6 +1206,7 @@ export function runContentScript() {
     const panel = ensurePanel();
     if (!rows.length) return;
 
+    renderModelParametersUi(panel);
     renderModeUi(panel);
     renderTrainingRosterUi(panel);
 
@@ -982,6 +1244,7 @@ export function runContentScript() {
         `<span>сыграло: <b>${result.playedCount}</b></span>`,
         `<span>real RG: <b>${result.resolvedRealCount}/${result.fieldCount}</b></span>`,
         `<span>источник RG: <b>${sourceLabel(result.rgSource)}</b></span>`,
+        `<span>Q/C: <b>${escapeHtml(modelParameters.source)}</b></span>`,
         `<span>U: <b>${formatNumber(result.u, 3)}</b></span>`
       ];
       if (settings.trainingMode && trainingInfo?.selected) {
@@ -990,6 +1253,11 @@ export function runContentScript() {
       panel.querySelector('[data-role="details"]').innerHTML = details.join("");
 
       const warnings = [];
+      if (modelParameters.source === "fallback") {
+        warnings.push(`Параметры релиза недоступны; используются резервные Q=${formatNumber(activeQ(),5)} и C=${formatNumber(activeC(),5)}.`);
+      } else if (modelParameters.error) {
+        warnings.push(`Используются параметры из кеша. ${modelParameters.error}`);
+      }
       if (!settings.trainingMode) {
         const selectedReal = realRgByTeam.get(settings.targetTeamId);
         if (result.rgSource === "technical") {
@@ -1068,10 +1336,11 @@ export function runContentScript() {
     await loadSettings();
     for (let i = 0; i < 40 && !getTable(); i++) await sleep(250);
     if (!getTable()) return;
+    await refreshModelParameters(false);
     await refreshFromPage(true);
     const tbody = getTable()?.querySelector("tbody");
     if (tbody) new MutationObserver(scheduleRefresh).observe(tbody, { childList: true, subtree: true });
   }
 
-  init().catch((e) => console.error("[CHGK prelim v0.3.2]", e));
+  init().catch((e) => console.error("[CHGK prelim v0.3.3]", e));
 }
