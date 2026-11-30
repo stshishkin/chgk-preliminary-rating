@@ -1,4 +1,5 @@
 import "./style.css";
+import "./model-parameters.css";
 import { runContentScript } from "../../src/content";
 import { CONTENT_SCRIPT_MATCHES } from "../../src/hosts";
 

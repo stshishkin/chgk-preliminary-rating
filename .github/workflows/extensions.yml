@@ -155,10 +155,10 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
             gh release edit "$GITHUB_REF_NAME" \
               --notes-file "$notes_file" \
-              --title "CHGK Preliminary Rating $GITHUB_REF_NAME"
+              --title "$GITHUB_REF_NAME"
           else
             gh release create "$GITHUB_REF_NAME" release-assets/* \
               --verify-tag \
               --notes-file "$notes_file" \
-              --title "CHGK Preliminary Rating $GITHUB_REF_NAME"
+              --title "$GITHUB_REF_NAME"
           fi

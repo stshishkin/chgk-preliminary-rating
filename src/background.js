@@ -30,7 +30,7 @@ export function registerBackground() {
           credentials: "omit",
           cache: message.force ? "reload" : "default",
           redirect: "follow",
-          headers: { "Accept": "text/html,application/xhtml+xml" }
+          headers: { "Accept": "application/json,text/html,application/xhtml+xml" }
         });
         if (!response.ok) throw new Error(`HTTP ${response.status} for ${cacheKey}`);
 
