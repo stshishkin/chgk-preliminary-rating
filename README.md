@@ -2,7 +2,7 @@
 
 Кросс-браузерное расширение для предварительной оценки `RG`, `MP`, `BP`, `B` и `D` прямо на страницах турниров `rating.chgk.info`, `rating.pecheny.me` и `rating.pecheny.kz`.
 
-Исходный Chrome Extension v0.3.1 сохранён в Git-теге `v0.3.1`. Текущая версия собирается из общей кодовой базы для Chrome/Edge и Firefox с помощью WXT.
+Исходный Chrome Extension v0.3.1 сохранён в Git-теге `v0.3.1`. Текущая версия собирается из общей кодовой базы для Chromium-браузеров и Firefox с помощью WXT.
 
 ## Разработка
 
@@ -24,6 +24,11 @@ make package       # ZIP-пакеты в локальной папке .output/
 make smoke         # E2E smoke-тесты в стабильных Chrome и Firefox
 make smoke-chrome  # E2E smoke-тест только в Chrome
 make smoke-firefox # E2E smoke-тест только в Firefox
+make smoke-chromium-family # E2E smoke-тесты в Chromium, Brave, Edge и Opera
+make smoke-chromium        # отдельный тест Chromium
+make smoke-brave           # отдельный тест Brave
+make smoke-edge            # отдельный тест Edge
+make smoke-opera           # отдельный тест Opera
 make check         # typecheck + тесты + обе сборки
 make verify        # тот же check как обязательный слой Docker-сборки
 make workflow-lint # проверка GitHub Actions workflow
@@ -31,7 +36,7 @@ make shell         # диагностическая shell внутри конт�
 make clean         # удалить локальные тестовые образы проекта
 ```
 
-Образ использует Node.js `24.22.1` и pnpm `11.25.0`. Зависимости закреплены в `pnpm-lock.yaml`; при несовпадении lockfile сборка завершится ошибкой. Исходники копируются в образ, поэтому тесты не получают неявного доступа к файлам вне репозитория. Обычные проверки возвращают только `.output/`; browser-образ дополнительно сохраняет кеш загруженных браузеров в именованном Docker volume и screenshots ошибок в `test-results/`. `make clean` удаляет оба образа и этот кеш.
+Образ использует Node.js `24.22.1` и pnpm `11.25.0`. Зависимости закреплены в `pnpm-lock.yaml`; при несовпадении lockfile сборка завершится ошибкой. Исходники копируются в образ, поэтому тесты не получают неявного доступа к файлам вне репозитория. Обычные проверки возвращают только `.output/`; browser-образы дополнительно сохраняют кеш загруженных драйверов в именованном Docker volume и screenshots ошибок в `test-results/`. Chromium-family образ собирается для `linux/amd64`, поскольку стабильные Linux-пакеты Edge и Opera не выпускаются для ARM; первый запуск скачивает около 700 МБ браузерных пакетов. `make clean` удаляет тестовые образы проекта и этот кеш.
 
 ### Запуск без Docker
 

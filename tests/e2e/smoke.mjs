@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
@@ -7,21 +8,80 @@ import { fileURLToPath } from "node:url";
 import { remote } from "webdriverio";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const browserName = process.argv[2];
+const targetName = process.argv[2];
 
-if (!new Set(["chrome", "firefox"]).has(browserName)) {
-  throw new Error("Usage: node tests/e2e/smoke.mjs <chrome|firefox>");
+const targets = {
+  chrome: {
+    browserName: "chrome",
+    optionsKey: "goog:chromeOptions",
+  },
+  chromium: {
+    browserName: "chrome",
+    optionsKey: "goog:chromeOptions",
+    binary: "/usr/bin/chromium",
+  },
+  brave: {
+    browserName: "chrome",
+    optionsKey: "goog:chromeOptions",
+    binary: "/usr/bin/brave-browser",
+  },
+  edge: {
+    browserName: "MicrosoftEdge",
+    optionsKey: "ms:edgeOptions",
+    binary: "/usr/bin/microsoft-edge",
+  },
+  opera: {
+    browserName: "chrome",
+    optionsKey: "goog:chromeOptions",
+    binary: "/usr/bin/opera",
+    chromiumVersionFile: "/usr/lib/x86_64-linux-gnu/opera-stable/opera",
+    enforceWebDriverClassic: true,
+    loadExtensionAtStartup: true,
+  },
+  firefox: {
+    browserName: "firefox",
+    optionsKey: "moz:firefoxOptions",
+  },
+};
+
+const target = targets[targetName];
+
+if (!target) {
+  throw new Error(
+    "Usage: node tests/e2e/smoke.mjs <chrome|chromium|brave|edge|opera|firefox>",
+  );
 }
+
+const isFirefox = targetName === "firefox";
+const browserBinary = process.env.SMOKE_BROWSER_BINARY ?? target.binary;
+const detectedBrowserVersion = target.chromiumVersionFile
+  ? execFileSync(
+      "grep",
+      [
+        "-aom1",
+        "-E",
+        "Chrome/[0-9]+(\\.[0-9]+){3}",
+        target.chromiumVersionFile,
+      ],
+      { encoding: "utf8" },
+    )
+      .trim()
+      .replace("Chrome/", "")
+  : undefined;
+const browserVersion =
+  process.env.SMOKE_BROWSER_VERSION ??
+  detectedBrowserVersion ??
+  (!browserBinary ? "stable" : undefined);
 
 const outputDir = path.join(
   rootDir,
   ".output",
-  browserName === "chrome" ? "chrome-mv3-e2e" : "firefox-mv2-e2e",
+  isFirefox ? "firefox-mv2-e2e" : "chrome-mv3-e2e",
 );
 const fixture = await readFile(new URL("./fixture.html", import.meta.url));
 const chromeProfile =
-  browserName === "chrome"
-    ? await mkdtemp(path.join(os.tmpdir(), "chgk-smoke-chrome-"))
+  !isFirefox
+    ? await mkdtemp(path.join(os.tmpdir(), `chgk-smoke-${targetName}-`))
     : null;
 
 const server = http.createServer((request, response) => {
@@ -44,27 +104,32 @@ const address = server.address();
 if (!address || typeof address === "string") throw new Error("Fixture server did not start");
 
 const capabilities = {
-  browserName,
-  browserVersion: process.env.SMOKE_BROWSER_VERSION ?? "stable",
-  webSocketUrl: true,
-  ...(browserName === "chrome"
+  browserName: target.browserName,
+  ...(browserVersion && { browserVersion }),
+  ...(target.enforceWebDriverClassic
+    ? { "wdio:enforceWebDriverClassic": true }
+    : { webSocketUrl: true }),
+  [target.optionsKey]: isFirefox
     ? {
-        "goog:chromeOptions": {
-          args: [
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-dev-shm-usage",
-            "--enable-unsafe-extension-debugging",
-            "--remote-debugging-pipe",
-            `--user-data-dir=${chromeProfile}`,
-          ],
-        },
+        args: ["-headless"],
       }
     : {
-        "moz:firefoxOptions": {
-          args: ["-headless"],
-        },
-      }),
+        ...(browserBinary && { binary: browserBinary }),
+        args: [
+          "--headless=new",
+          "--no-sandbox",
+          "--disable-dev-shm-usage",
+          "--enable-unsafe-extension-debugging",
+          "--remote-debugging-pipe",
+          `--user-data-dir=${chromeProfile}`,
+          ...(target.loadExtensionAtStartup
+            ? [
+                `--disable-extensions-except=${outputDir}`,
+                `--load-extension=${outputDir}`,
+              ]
+            : []),
+        ],
+      },
 };
 
 let browser;
@@ -76,8 +141,10 @@ try {
     capabilities,
   });
 
-  extensionId = await browser.installExtension(outputDir);
-  assert.ok(extensionId, "The browser did not return an extension id");
+  if (!target.loadExtensionAtStartup) {
+    extensionId = await browser.installExtension(outputDir);
+    assert.ok(extensionId, "The browser did not return an extension id");
+  }
 
   await browser.url(`http://127.0.0.1:${address.port}/tournaments/smoke`);
 
@@ -118,14 +185,14 @@ try {
 
   const capabilitiesUsed = browser.capabilities;
   console.log(
-    `Smoke test passed in ${capabilitiesUsed.browserName} ${capabilitiesUsed.browserVersion ?? "unknown"}`,
+    `Smoke test passed for ${targetName} in ${capabilitiesUsed.browserName} ${capabilitiesUsed.browserVersion ?? "unknown"}`,
   );
 } catch (error) {
   if (browser) {
     const resultsDir = path.join(rootDir, "test-results");
     await mkdir(resultsDir, { recursive: true });
     await browser
-      .saveScreenshot(path.join(resultsDir, `smoke-${browserName}.png`))
+      .saveScreenshot(path.join(resultsDir, `smoke-${targetName}.png`))
       .catch(() => {});
   }
   throw error;
