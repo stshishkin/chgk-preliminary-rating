@@ -183,6 +183,34 @@ try {
     timeoutMsg: "The +1 control did not update the scenario score",
   });
 
+  if (targetName === "chrome" && extensionId) {
+    await browser.url(`chrome-extension://${extensionId}/demo.html`);
+
+    const demoPanel = await browser.$("#chgk-prelim-rating-panel");
+    await demoPanel.waitForDisplayed({ timeout: 15_000 });
+
+    assert.match(
+      await browser.$("h1").getText(),
+      /Открытый демонстрационный синхронный чемпионат/,
+    );
+    assert.match(
+      await browser.$("#demo-note").getText(),
+      /Демонстрационная страница расширения/,
+    );
+    const demoRows = await browser.$$("#teams_table_new tbody tr");
+    assert.equal(demoRows.length, 8, "The bundled demo should contain all sample teams");
+    assert.equal(
+      await demoPanel.$('[data-field="realRgEnabled"]').isSelected(),
+      false,
+      "The demo must not start remote RG requests automatically",
+    );
+    await demoPanel.$(".chgk-pr-settings summary").click();
+    assert.match(
+      await demoPanel.$('[data-role="modelParametersStatus"]').getText(),
+      /резервные значения/,
+    );
+  }
+
   const capabilitiesUsed = browser.capabilities;
   console.log(
     `Smoke test passed for ${targetName} in ${capabilitiesUsed.browserName} ${capabilitiesUsed.browserVersion ?? "unknown"}`,
