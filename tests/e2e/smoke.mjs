@@ -182,6 +182,22 @@ try {
 
   const taken = await panel.$('[data-field="taken"]');
   assert.equal(await taken.getValue(), "30");
+  assert.equal(
+    await browser.execute((element) => getComputedStyle(element).colorScheme, taken),
+    "light",
+    "Number inputs should use the extension's light color scheme",
+  );
+  assert.equal(
+    await browser.execute((element) => getComputedStyle(element).appearance, taken),
+    "textfield",
+    "Number input steppers should stay hidden until hover",
+  );
+  await taken.moveTo();
+  assert.equal(
+    await browser.execute((element) => getComputedStyle(element).appearance, taken),
+    "auto",
+    "Number input steppers should use the native appearance on hover",
+  );
   await panel.$('[data-delta="1"]').click();
   await browser.waitUntil(async () => (await taken.getValue()) === "31", {
     timeout: 5_000,
