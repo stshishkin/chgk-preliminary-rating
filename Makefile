@@ -1,4 +1,4 @@
-.PHONY: image browser-image chromium-family-image verify check test typecheck build package smoke smoke-chrome smoke-firefox smoke-chromium-family smoke-chromium smoke-brave smoke-edge smoke-opera workflow-lint shell clean
+.PHONY: image browser-image chromium-family-image icons verify check test typecheck build package smoke smoke-chrome smoke-firefox smoke-chromium-family smoke-chromium smoke-brave smoke-edge smoke-opera workflow-lint shell clean
 
 IMAGE ?= chgk-preliminary-rating-test
 BROWSER_IMAGE ?= chgk-preliminary-rating-browser-test
@@ -6,7 +6,9 @@ CHROMIUM_FAMILY_IMAGE ?= chgk-preliminary-rating-chromium-family-test
 BROWSER_CACHE_VOLUME ?= chgk-preliminary-rating-webdriver-cache
 ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 OUTPUT_DIR := $(CURDIR)/.output
+ICON_DIR := $(CURDIR)/public/icon
 RUN := docker run --rm --init --volume "$(OUTPUT_DIR):/app/.output" $(IMAGE)
+ICON_RUN := docker run --rm --init --volume "$(ICON_DIR):/app/public/icon" $(IMAGE)
 BROWSER_RUN := docker run --rm --init --security-opt seccomp=unconfined --volume "$(CURDIR)/test-results:/app/test-results" --volume "$(BROWSER_CACHE_VOLUME):/webdriver-cache" $(BROWSER_IMAGE)
 CHROMIUM_FAMILY_RUN := docker run --rm --init --platform linux/amd64 --security-opt seccomp=unconfined --volume "$(CURDIR)/test-results:/app/test-results" --volume "$(BROWSER_CACHE_VOLUME):/webdriver-cache" $(CHROMIUM_FAMILY_IMAGE)
 
@@ -21,6 +23,10 @@ browser-image:
 chromium-family-image:
 	@mkdir -p "$(CURDIR)/test-results"
 	docker build --platform linux/amd64 --target chromium-family-test --tag $(CHROMIUM_FAMILY_IMAGE) .
+
+icons: image
+	@mkdir -p "$(ICON_DIR)"
+	$(ICON_RUN) pnpm icons
 
 verify:
 	docker build --target verify --tag $(IMAGE)-verified .

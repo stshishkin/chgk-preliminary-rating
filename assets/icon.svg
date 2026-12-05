@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">CHGK Preliminary Rating</title>
+  <desc id="description">An approximate sign with a circled R marker for rated tournaments.</desc>
+  <rect x="24" y="24" width="464" height="464" rx="104" fill="#1d1a14" stroke="#9b9068" stroke-width="12"/>
+  <path d="M92 181c42-43 88-52 140-22l39 22c40 23 78 19 113-15l20-19v69l-11 10c-43 38-91 44-142 17l-42-24c-38-21-72-16-104 14l-13 11z" fill="#f7f4e8"/>
+  <path d="M92 286c42-43 88-52 140-22l39 22c40 23 78 19 113-15l20-19v69l-11 10c-43 38-91 44-142 17l-42-24c-38-21-72-16-104 14l-13 11z" fill="#f7f4e8"/>
+  <circle cx="374" cy="374" r="94" fill="#1d1a14" stroke="#f7f4e8" stroke-width="16"/>
+  <path d="M174 358V154h98c51 0 82 26 82 69 0 31-17 54-47 65l55 70h-51l-48-64h-45v64zm44-101h51c27 0 40-11 40-34 0-22-13-33-40-33h-51z" fill="#f7f4e8" transform="translate(256 261) scale(.44)"/>
+</svg>

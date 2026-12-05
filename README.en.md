@@ -21,6 +21,7 @@ Main Docker harness commands:
 ```bash
 make test          # fast unit tests
 make typecheck     # TypeScript checks
+make icons         # generate PNG icons from the SVG source
 make build         # production builds for Chrome and Firefox
 make package       # ZIP packages in the local .output/ directory
 make smoke         # E2E smoke tests in stable Chrome and Firefox
@@ -61,18 +62,21 @@ pnpm dev:chrome       # Chrome development mode with automatic reload
 pnpm dev:firefox      # Firefox development mode
 pnpm test             # rating calculation unit tests
 pnpm typecheck        # TypeScript checks
+pnpm icons            # generate PNG icons from the SVG source
 pnpm build:all        # Chrome and Firefox production builds
 pnpm package          # publication ZIP packages
 pnpm check            # complete local quality gate
 ```
 
-Generated files are stored in `.output/` and are not committed. The Chrome build is also compatible with Microsoft Edge. The source `manifest.json` is not edited manually: WXT generates it from `wxt.config.ts` and the settings in `entrypoints/`.
+Generated files are stored in `.output/` and are not committed. PNG icons in `public/icon/` are not stored in Git either: development, build, and packaging commands reproducibly create them from `assets/icon.svg` with a pinned WASM renderer. The Chrome build is also compatible with Microsoft Edge. The source `manifest.json` is not edited manually: WXT generates it from `wxt.config.ts` and the settings in `entrypoints/`.
 
 ### Project structure
 
 ```text
 entrypoints/           WXT browser entrypoints and content-script styles
 entrypoints/demo/      bundled demonstration page
+assets/                editable sources for static assets
+scripts/               reproducible generation of build assets
 src/rating/            pure rating calculations
 src/content.js         legacy DOM, parsing, and UI code migrated from v0.3.1
 src/background.js      allowed network requests and their short-lived cache

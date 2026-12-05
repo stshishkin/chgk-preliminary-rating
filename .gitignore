@@ -2,6 +2,7 @@ node_modules/
 .pnpm-store/
 .wxt/
 .output/
+public/icon/*.png
 coverage/
 test-results/
 web-ext-artifacts/

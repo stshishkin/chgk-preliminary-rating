@@ -21,6 +21,7 @@ make check
 ```bash
 make test          # быстрые unit-тесты
 make typecheck     # проверка TypeScript
+make icons         # сгенерировать PNG-иконки из SVG
 make build         # production-сборки Chrome и Firefox
 make package       # ZIP-пакеты в локальной папке .output/
 make smoke         # E2E smoke-тесты в стабильных Chrome и Firefox
@@ -61,18 +62,21 @@ pnpm dev:chrome       # dev-режим Chrome с автоматической п
 pnpm dev:firefox      # dev-режим Firefox
 pnpm test             # unit-тесты расчётов
 pnpm typecheck        # проверка TypeScript
+pnpm icons            # сгенерировать PNG-иконки из SVG
 pnpm build:all        # production-сборки Chrome и Firefox
 pnpm package          # ZIP-пакеты для публикации
 pnpm check            # полный локальный quality gate
 ```
 
-Сгенерированные файлы находятся в `.output/` и не коммитятся. Chrome-сборка также подходит для Microsoft Edge. Исходный `manifest.json` не редактируется вручную: WXT генерирует его из `wxt.config.ts` и настроек в `entrypoints/`.
+Сгенерированные файлы находятся в `.output/` и не коммитятся. PNG-иконки в `public/icon/` также не хранятся в Git: команды разработки, сборки и упаковки воспроизводимо создают их из `assets/icon.svg` закреплённым WASM-рендерером. Chrome-сборка также подходит для Microsoft Edge. Исходный `manifest.json` не редактируется вручную: WXT генерирует его из `wxt.config.ts` и настроек в `entrypoints/`.
 
 ### Структура
 
 ```text
 entrypoints/           точки входа WXT и стили content script
 entrypoints/demo/      встроенная демонстрационная страница
+assets/                редактируемые исходники статических ресурсов
+scripts/               воспроизводимая генерация ресурсов сборки
 src/rating/            чистые функции расчёта рейтинга
 src/content.js         перенесённые DOM, парсинг и UI из v0.3.1
 src/background.js      разрешённые сетевые запросы и кэш
