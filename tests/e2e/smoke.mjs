@@ -150,6 +150,11 @@ try {
 
   const panel = await browser.$("#chgk-prelim-rating-panel");
   await panel.waitForDisplayed({ timeout: 15_000 });
+  assert.match(
+    await panel.$('[data-role="extensionVersion"]').getText(),
+    /^v\d+\.\d+\.\d+$/,
+    "The panel should display the version from the extension manifest",
+  );
 
   assert.equal(
     await panel.$(".chgk-pr-header strong").getText(),

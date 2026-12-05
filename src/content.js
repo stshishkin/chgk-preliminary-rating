@@ -14,6 +14,7 @@ export function runContentScript(options) {
   "use strict";
 
   const demoMode = options?.demoMode === true;
+  const EXTENSION_VERSION = browser.runtime.getManifest().version;
   const EXT_ID = "chgk-prelim-rating";
   const TABLE_SELECTOR = "#teams_table_new";
   const CACHE_NS = "chgk-pr-v3";
@@ -941,7 +942,7 @@ export function runContentScript(options) {
     panel = document.createElement("section");
     panel.id = `${EXT_ID}-panel`;
     panel.innerHTML = `
-      <div class="chgk-pr-header"><div><strong>CHGK ≈ Rating</strong><span class="chgk-pr-version">v0.3.3</span></div><button class="chgk-pr-icon-btn" data-action="collapse">−</button></div>
+      <div class="chgk-pr-header"><div><strong>CHGK ≈ Rating</strong><span class="chgk-pr-version" data-role="extensionVersion"></span></div><button class="chgk-pr-icon-btn" data-action="collapse">−</button></div>
       <div class="chgk-pr-body">
         <div class="chgk-pr-mode-tabs">
           <button type="button" data-mode="normal">По команде в таблице</button>
@@ -986,6 +987,7 @@ export function runContentScript(options) {
           <div class="chgk-pr-actions"><button data-action="refresh">Пересчитать</button><button data-action="refreshParameters">Обновить Q/C</button><button data-action="clearOverride" data-section="normal">Сбросить RG override</button><button data-action="clearCache">Сбросить кеш</button><button data-action="copy">Копировать расчёт</button></div>
         </details>
       </div>`;
+    panel.querySelector('[data-role="extensionVersion"]').textContent = `v${EXTENSION_VERSION}`;
     document.body.appendChild(panel);
     wirePanel(panel);
     return panel;
@@ -1427,5 +1429,5 @@ export function runContentScript(options) {
     if (tbody) new MutationObserver(scheduleRefresh).observe(tbody, { childList: true, subtree: true });
   }
 
-  init().catch((e) => console.error("[CHGK prelim v0.3.3]", e));
+  init().catch((e) => console.error(`[CHGK prelim v${EXTENSION_VERSION}]`, e));
 }
