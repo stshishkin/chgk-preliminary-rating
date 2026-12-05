@@ -967,7 +967,7 @@ export function runContentScript(options) {
           <div class="chgk-pr-training-note">Можно выбрать до 6 игроков. Рейтинги берутся для указанного ниже релиза. При ≥3 игроках БС рассчитывается командный RG через R/RB; при 1–2 игроках используется технический RT. Показатель B — это также турнирный балл, который получил бы каждый выбранный игрок в личный рейтинг.</div>
         </div>
 
-        <div class="chgk-pr-field"><span>Сценарий «Взято»</span><div class="chgk-pr-score-line"><button data-delta="-1">−1</button><input type="number" min="0" step="1" data-field="taken"><button data-delta="1">+1</button><button data-delta="2">+2</button></div></div>
+        <div class="chgk-pr-field"><span>Сценарий «Взято»</span><div class="chgk-pr-score-line"><button data-delta="-1">−1</button><input type="number" min="0" step="1" data-field="taken"><button data-delta="1">+1</button></div></div>
         <div class="chgk-pr-metrics">
           <div><span>место</span><strong data-metric="place">—</strong></div><div><span>RG</span><strong data-metric="rg">—</strong></div><div><span>MP</span><strong data-metric="mp">—</strong></div>
           <div><span>BP</span><strong data-metric="bp">—</strong></div><div><span>B</span><strong data-metric="b">—</strong></div><div class="chgk-pr-main"><span>D</span><strong data-metric="d">—</strong></div>
