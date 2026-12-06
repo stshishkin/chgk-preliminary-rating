@@ -11,7 +11,6 @@ export const CONTENT_SCRIPT_MATCHES = [
     `https://${host}/tournament/*`,
     `https://${host}/tournaments/*`,
   ]),
-  "https://rating.chgk.gg/b/tournament/*",
 ];
 
 export const HOST_PERMISSIONS = [

@@ -39,6 +39,9 @@ jobs:
       - name: Lint GitHub Actions workflows
         run: make workflow-lint
 
+      - name: Generate extension icons
+        run: make icons
+
       - name: Run hermetic checks
         run: make verify
 

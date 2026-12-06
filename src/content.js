@@ -10,14 +10,16 @@ import {
 import { rawTechnicalRating } from "./rating/technical-rating";
 import { detectTournamentU, IN_PERSON_U, tournamentUFromTypeName } from "./rating/tournament-type";
 
-export function runContentScript() {
+export function runContentScript(options) {
   "use strict";
 
+  const demoMode = options?.demoMode === true;
+  const EXTENSION_VERSION = browser.runtime.getManifest().version;
   const EXT_ID = "chgk-prelim-rating";
   const TABLE_SELECTOR = "#teams_table_new";
   const CACHE_NS = "chgk-pr-v3";
   const RELEASE_CATALOG_TTL_MS = 6 * 60 * 60 * 1000;
-  const LIVE_RELEASE_PARAMETERS = import.meta.env.MODE !== "e2e";
+  const LIVE_RELEASE_PARAMETERS = !demoMode && import.meta.env.MODE !== "e2e";
   const MONTHS_RU = {
     января: 0, февраля: 1, марта: 2, апреля: 3, мая: 4, июня: 5,
     июля: 6, августа: 7, сентября: 8, октября: 9, ноября: 10, декабря: 11
@@ -86,6 +88,14 @@ export function runContentScript() {
   }
 
   async function loadSettings() {
+    if (demoMode) {
+      settings = {
+        ...DEFAULTS,
+        autoResolveAll: false,
+        realRgEnabled: false
+      };
+      return;
+    }
     try {
       const stored = await browser.storage.sync.get(null);
       const legacyManualParameters =
@@ -104,6 +114,7 @@ export function runContentScript() {
   }
 
   async function saveSettings() {
+    if (demoMode) return;
     try { await browser.storage.sync.set(settings); } catch (_) {}
   }
 
@@ -912,8 +923,17 @@ export function runContentScript() {
     render();
   }
 
-  function escapeHtml(text) {
-    return String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  function createTextElement(tagName, text, className = "") {
+    const element = document.createElement(tagName);
+    element.textContent = String(text ?? "");
+    if (className) element.className = className;
+    return element;
+  }
+
+  function createDetailElement(label, value) {
+    const element = document.createElement("span");
+    element.append(`${label}: `, createTextElement("b", value));
+    return element;
   }
 
   function ensurePanel() {
@@ -922,7 +942,7 @@ export function runContentScript() {
     panel = document.createElement("section");
     panel.id = `${EXT_ID}-panel`;
     panel.innerHTML = `
-      <div class="chgk-pr-header"><div><strong>CHGK ≈ Rating</strong><span class="chgk-pr-version">v0.3.3</span></div><button class="chgk-pr-icon-btn" data-action="collapse">−</button></div>
+      <div class="chgk-pr-header"><div><strong>CHGK ≈ Rating</strong><span class="chgk-pr-version" data-role="extensionVersion"></span></div><button class="chgk-pr-icon-btn" data-action="collapse">−</button></div>
       <div class="chgk-pr-body">
         <div class="chgk-pr-mode-tabs">
           <button type="button" data-mode="normal">По команде в таблице</button>
@@ -947,7 +967,7 @@ export function runContentScript() {
           <div class="chgk-pr-training-note">Можно выбрать до 6 игроков. Рейтинги берутся для указанного ниже релиза. При ≥3 игроках БС рассчитывается командный RG через R/RB; при 1–2 игроках используется технический RT. Показатель B — это также турнирный балл, который получил бы каждый выбранный игрок в личный рейтинг.</div>
         </div>
 
-        <div class="chgk-pr-field"><span>Сценарий «Взято»</span><div class="chgk-pr-score-line"><button data-delta="-1">−1</button><input type="number" min="0" step="1" data-field="taken"><button data-delta="1">+1</button><button data-delta="2">+2</button></div></div>
+        <div class="chgk-pr-field"><span>Сценарий «Взято»</span><div class="chgk-pr-score-line"><button data-delta="-1">−1</button><input type="number" min="0" step="1" data-field="taken"><button data-delta="1">+1</button></div></div>
         <div class="chgk-pr-metrics">
           <div><span>место</span><strong data-metric="place">—</strong></div><div><span>RG</span><strong data-metric="rg">—</strong></div><div><span>MP</span><strong data-metric="mp">—</strong></div>
           <div><span>BP</span><strong data-metric="bp">—</strong></div><div><span>B</span><strong data-metric="b">—</strong></div><div class="chgk-pr-main"><span>D</span><strong data-metric="d">—</strong></div>
@@ -967,6 +987,7 @@ export function runContentScript() {
           <div class="chgk-pr-actions"><button data-action="refresh">Пересчитать</button><button data-action="refreshParameters">Обновить Q/C</button><button data-action="clearOverride" data-section="normal">Сбросить RG override</button><button data-action="clearCache">Сбросить кеш</button><button data-action="copy">Копировать расчёт</button></div>
         </details>
       </div>`;
+    panel.querySelector('[data-role="extensionVersion"]').textContent = `v${EXTENSION_VERSION}`;
     document.body.appendChild(panel);
     wirePanel(panel);
     return panel;
@@ -1126,8 +1147,14 @@ export function runContentScript() {
   function refreshTeamOptions(panel) {
     const select = panel.querySelector('[data-field="team"]');
     const prev = settings.targetTeamId;
-    select.innerHTML = [...rows].sort((a, b) => (a.placeOfficial ?? 999999) - (b.placeOfficial ?? 999999) || a.teamName.localeCompare(b.teamName, "ru"))
-      .map((r) => `<option value="${r.teamId}">${escapeHtml(r.teamName)} (#${r.teamId})</option>`).join("");
+    const options = [...rows]
+      .sort((a, b) => (a.placeOfficial ?? 999999) - (b.placeOfficial ?? 999999) || a.teamName.localeCompare(b.teamName, "ru"))
+      .map((row) => {
+        const option = createTextElement("option", `${row.teamName} (#${row.teamId})`);
+        option.value = row.teamId;
+        return option;
+      });
+    select.replaceChildren(...options);
     const ids = new Set(rows.map((r) => r.teamId));
     settings.targetTeamId = ids.has(prev) ? prev : ids.has("103759") ? "103759" : rows[0]?.teamId;
     if (settings.targetTeamId) select.value = settings.targetTeamId;
@@ -1199,14 +1226,14 @@ export function runContentScript() {
     if (trainingLoading) {
       status.textContent = "загрузка…";
       summary.textContent = `Релиз: ${inferredReleaseDate() || "—"}`;
-      list.innerHTML = '<div class="chgk-pr-muted">Загружаю базовый состав и рейтинги игроков…</div>';
+      list.replaceChildren(createTextElement("div", "Загружаю базовый состав и рейтинги игроков…", "chgk-pr-muted"));
       return;
     }
 
     if (!trainingRoster) {
       status.textContent = trainingError ? "ошибка" : "не загружен";
       summary.textContent = trainingError || `Релиз: ${inferredReleaseDate() || "—"}`;
-      list.innerHTML = '<div class="chgk-pr-muted">Нажмите «Загрузить БС», затем отметьте игроков тренировочного состава.</div>';
+      list.replaceChildren(createTextElement("div", "Нажмите «Загрузить БС», затем отметьте игроков тренировочного состава.", "chgk-pr-muted"));
       return;
     }
 
@@ -1215,27 +1242,34 @@ export function runContentScript() {
     status.textContent = `${selected.size}/${trainingRoster.players.length}`;
 
     const summaryBits = [
-      `<b>${escapeHtml(trainingRoster.teamName)}</b>`,
       `R=${formatNumber(trainingRoster.teamRating, 0)}`,
-      `релиз ${escapeHtml(trainingRoster.teamRatingRelease || trainingRoster.releaseDate || "—")}`
+      `релиз ${trainingRoster.teamRatingRelease || trainingRoster.releaseDate || "—"}`
     ];
     if (!info.error) {
       summaryBits.push(`RT≈${formatNumber(info.rt, 0)}`);
       if (Number.isFinite(info.rb) && info.rb > 0) summaryBits.push(`RB≈${formatNumber(info.rb, 0)}`);
       summaryBits.push(`RG≈${formatNumber(info.rg, 0)}`);
     }
-    summary.innerHTML = summaryBits.join(" · ");
+    summary.replaceChildren(createTextElement("b", trainingRoster.teamName));
+    summaryBits.forEach((bit) => summary.append(" · ", bit));
 
-    list.innerHTML = [...trainingRoster.players]
+    const playerElements = [...trainingRoster.players]
       .sort((a, b) => (b.rating || 0) - (a.rating || 0))
       .map((player) => {
-        const checked = selected.has(String(player.id)) ? "checked" : "";
-        return `<label class="chgk-pr-player">
-          <input type="checkbox" data-player-id="${escapeHtml(player.id)}" ${checked}>
-          <span class="chgk-pr-player-name">${escapeHtml(player.name)}</span>
-          <b>${formatNumber(player.rating, 0)}</b>
-        </label>`;
-      }).join("");
+        const label = document.createElement("label");
+        label.className = "chgk-pr-player";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.dataset.playerId = String(player.id);
+        checkbox.checked = selected.has(String(player.id));
+        label.append(
+          checkbox,
+          createTextElement("span", player.name, "chgk-pr-player-name"),
+          createTextElement("b", formatNumber(player.rating, 0))
+        );
+        return label;
+      });
+    list.replaceChildren(...playerElements);
   }
 
   function sourceLabel(source) {
@@ -1278,7 +1312,9 @@ export function runContentScript() {
 
     if (result.error) {
       ["place", "rg", "mp", "bp", "b", "d"].forEach((name) => set(name, "—"));
-      panel.querySelector('[data-role="details"]').innerHTML = `<span>релиз: <b>${inferredReleaseDate() || "—"}</b></span>`;
+      panel.querySelector('[data-role="details"]').replaceChildren(
+        createDetailElement("релиз", inferredReleaseDate() || "—")
+      );
       panel.querySelector('[data-role="warning"]').textContent = result.error;
     } else {
       set("place", formatNumber(result.place, result.place % 1 ? 1 : 0));
@@ -1290,18 +1326,18 @@ export function runContentScript() {
 
       const trainingInfo = result.training;
       const details = [
-        `<span>релиз: <b>${inferredReleaseDate() || "—"}</b></span>`,
-        `<span>поле: <b>${result.fieldCount}</b></span>`,
-        `<span>сыграло: <b>${result.playedCount}</b></span>`,
-        `<span>real RG: <b>${result.resolvedRealCount}/${result.fieldCount}</b></span>`,
-        `<span>источник RG: <b>${sourceLabel(result.rgSource)}</b></span>`,
-        `<span>Q/C: <b>${escapeHtml(modelParameters.source)}</b></span>`,
-        `<span>U: <b>${formatNumber(result.u, 3)}</b></span>`
+        createDetailElement("релиз", inferredReleaseDate() || "—"),
+        createDetailElement("поле", result.fieldCount),
+        createDetailElement("сыграло", result.playedCount),
+        createDetailElement("real RG", `${result.resolvedRealCount}/${result.fieldCount}`),
+        createDetailElement("источник RG", sourceLabel(result.rgSource)),
+        createDetailElement("Q/C", modelParameters.source),
+        createDetailElement("U", formatNumber(result.u, 3))
       ];
       if (settings.trainingMode && trainingInfo?.selected) {
-        details.push(`<span>игроков: <b>${trainingInfo.selected.length}</b></span>`);
+        details.push(createDetailElement("игроков", trainingInfo.selected.length));
       }
-      panel.querySelector('[data-role="details"]').innerHTML = details.join("");
+      panel.querySelector('[data-role="details"]').replaceChildren(...details);
 
       const warnings = [];
       if (modelParameters.source === "fallback") {
@@ -1393,5 +1429,5 @@ export function runContentScript() {
     if (tbody) new MutationObserver(scheduleRefresh).observe(tbody, { childList: true, subtree: true });
   }
 
-  init().catch((e) => console.error("[CHGK prelim v0.3.3]", e));
+  init().catch((e) => console.error(`[CHGK prelim v${EXTENSION_VERSION}]`, e));
 }

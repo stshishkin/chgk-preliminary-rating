@@ -23,6 +23,8 @@ describe("supported hosts", () => {
 
   it("keeps background fetches restricted to known data sources", () => {
     expect(BACKGROUND_FETCH_HOSTS).toEqual(["rating.chgk.gg"]);
+    expect(CONTENT_SCRIPT_MATCHES).not.toContain("https://rating.chgk.gg/b/tournament/*");
+    expect(HOST_PERMISSIONS).toContain("https://rating.chgk.gg/*");
     expect(BACKGROUND_FETCH_HOSTS).not.toContain("rating.chgk.info");
     expect(BACKGROUND_FETCH_HOSTS).not.toContain("rating.pecheny.me");
     expect(BACKGROUND_FETCH_HOSTS).not.toContain("rating.pecheny.kz");
