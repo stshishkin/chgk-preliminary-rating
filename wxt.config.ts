@@ -27,7 +27,7 @@ export default defineConfig({
       ? {
           browser_specific_settings: {
             gecko: {
-              id: "chgk-preliminary-rating@stshishkin",
+              id: "chgk-preliminary-rating@tcp22.sh",
               strict_min_version: "140.0",
               data_collection_permissions: {
                 required: ["websiteContent", "websiteActivity"],
